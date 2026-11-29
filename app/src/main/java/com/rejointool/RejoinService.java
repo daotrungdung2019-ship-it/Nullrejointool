@@ -5,24 +5,36 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 import androidx.core.app.NotificationCompat;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
 
 public class RejoinService extends Service {
     private WindowManager windowManager;
-    private boolean isAutoRejoinOn = false;
+    private View floatingView;
+    private LinearLayout containerTabs;
+    private Switch switchAll;
+    private EditText etPlaceId;
+    
+    private boolean isAutoRejoinAll = false;
     private Handler handler = new Handler(Looper.getMainLooper());
+    private ArrayList<String> activeGameIds = new ArrayList<>();
 
     @Override
     public void onCreate() {
@@ -37,33 +49,13 @@ public class RejoinService extends Service {
         startForeground(1, notification);
 
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(30, 30, 30, 30);
+        LayoutInflater inflater = LayoutInflater.from(this);
+        floatingView = inflater.inflate(R.layout.panel_layout, null);
 
-        GradientDrawable bgShape = new GradientDrawable();
-        bgShape.setColor(Color.parseColor("#CC2a1b4d"));
-        bgShape.setCornerRadius(30f);
-        layout.setBackground(bgShape);
-
-        TextView title = new TextView(this);
-        title.setText("⚙️ NULL // TOOL PANEL");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(16f);
-        layout.addView(title);
-
-        Button btnFreeform = new Button(this);
-        btnFreeform.setText("Mở Game (Freeform)");
-        btnFreeform.setBackgroundColor(Color.parseColor("#9933cc"));
-        btnFreeform.setTextColor(Color.WHITE);
-        layout.addView(btnFreeform);
-
-        Button btnToggle = new Button(this);
-        btnToggle.setText("Bật Auto Rejoin");
-        btnToggle.setBackgroundColor(Color.parseColor("#4444FF"));
-        btnToggle.setTextColor(Color.WHITE);
-        layout.addView(btnToggle);
+        containerTabs = floatingView.findViewById(R.id.container_tabs);
+        switchAll = floatingView.findViewById(R.id.switch_auto_all);
+        Button btnAddTab = floatingView.findViewById(R.id.btn_add_tab);
+        etPlaceId = floatingView.findViewById(R.id.et_place_id);
 
         int layoutFlag;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -82,49 +74,85 @@ public class RejoinService extends Service {
         params.gravity = Gravity.TOP | Gravity.START;
         params.x = 50;
         params.y = 200;
+        windowManager.addView(floatingView, params);
 
-        windowManager.addView(layout, params);
-
-        btnFreeform.setOnClickListener(v -> {
-            try {
-                Runtime.getRuntime().exec("settings put global enable_freeform_support 1");
-                Runtime.getRuntime().exec("settings put global force_resizable_activities 1");
-                Runtime.getRuntime().exec("am start --windowingMode 5 -n com.roblox.client/com.roblox.client.ActivityMain");
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+        switchAll.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            isAutoRejoinAll = isChecked;
+            if (isChecked) startRejoinLoop();
         });
 
-        btnToggle.setOnClickListener(v -> {
-            isAutoRejoinOn = !isAutoRejoinOn;
-            btnToggle.setText(isAutoRejoinOn ? "TẮT Auto Rejoin" : "Bật Auto Rejoin");
-            btnToggle.setBackgroundColor(isAutoRejoinOn ? Color.RED : Color.parseColor("#4444FF"));
-            if (isAutoRejoinOn) {
-                startRejoinLoop();
+        btnAddTab.setOnClickListener(v -> {
+            String placeId = etPlaceId.getText().toString().trim();
+            if (!placeId.isEmpty()) {
+                addNewTab(placeId);
             }
         });
+    }
+
+    private void addNewTab(String placeId) {
+        if (activeGameIds.contains(placeId)) return;
+        activeGameIds.add(placeId);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, 8, 0, 8);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView txtInfo = new TextView(this);
+        txtInfo.setText("Game ID: " + placeId + " | Đang chạy");
+        txtInfo.setTextColor(0xFFFFFFFF);
+        txtInfo.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        row.addView(txtInfo);
+        containerTabs.addView(row);
+
+        launchRobloxFreeform(placeId);
+    }
+
+    private void launchRobloxFreeform(String placeId) {
+        try {
+            Runtime.getRuntime().exec("settings put global enable_freeform_support 1");
+            Runtime.getRuntime().exec("settings put global force_resizable_activities 1");
+
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("roblox://placeId=" + placeId));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+            intent.setPackage("com.roblox.client");
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic();
+                options.setLaunchWindowingMode(5);
+                startActivity(intent, options.toBundle());
+            } else {
+                startActivity(intent);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     private void startRejoinLoop() {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (isAutoRejoinOn) {
+                if (isAutoRejoinAll) {
                     checkAndRejoin();
-                    handler.postDelayed(this, 10000);
+                    handler.postDelayed(this, 15000);
                 }
             }
-        }, 10000);
+        }, 15000);
     }
 
     private void checkAndRejoin() {
         try {
             Process p = Runtime.getRuntime().exec("pidof com.roblox.client");
-            java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+            BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String pid = reader.readLine();
 
             if (pid == null || pid.isEmpty()) {
-                Runtime.getRuntime().exec("am start --windowingMode 5 -n com.roblox.client/com.roblox.client.ActivityMain");
+                for (String placeId : activeGameIds) {
+                    launchRobloxFreeform(placeId);
+                }
             }
         } catch (Exception e) {
             e.printStackTrace();
