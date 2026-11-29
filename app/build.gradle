@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.null.rejointool'
+    namespace 'com.tech.rejointool' // Đã đổi null -> tech
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.null.rejointool"
+        applicationId "com.tech.rejointool" // Đã đổi null -> tech
         minSdk 24
         targetSdk 34
         versionCode 1
