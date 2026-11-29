@@ -1,4 +1,4 @@
-package com.null.rejointool;
+package com.tech.rejointool;
 
 import android.content.Intent;
 import android.net.Uri;
